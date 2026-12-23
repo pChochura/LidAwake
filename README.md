@@ -1,14 +1,78 @@
-# LidAwake
+<p align="center">
+  <img src="assets/banner.png" alt="LidAwake: close the lid, your Mac keeps going. Its menu bar menu shows the time left and duration presets.">
+</p>
 
-Menu bar app that runs `caffeinate` and sets `pmset -a disablesleep 1`, so the Mac stays awake with the lid closed.
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-14%2B-29170f?logo=apple" alt="macOS 14 or later">
+  <img src="https://img.shields.io/badge/Apple_silicon_%2B_Intel-29170f" alt="Apple silicon and Intel">
+  <a href="https://github.com/pChochura/LidAwake/releases/latest"><img src="https://img.shields.io/github/v/release/pChochura/LidAwake?color=f5ab45" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/pChochura/LidAwake?color=f5ab45" alt="MIT license"></a>
+</p>
 
-- **Build:** `./build.sh`, then move `build/LidAwake.app` to `/Applications`.
-- **Launch at login:** run `/Applications/LidAwake.app/Contents/MacOS/LidAwake --register-login-item` once.
-  Turn it off in System Settings → General → Login Items.
-- **Cup icon (on):** left-click turns it off; right-click shows time left and other durations.
-- **Moon icon (off):** click to choose a duration.
+LidAwake is a small menu bar app that keeps your Mac awake with the lid closed, for a set time or until you turn it off.
 
-The first use asks for an admin password and installs `/etc/sudoers.d/lidawake-<uid>`, which lets your user
-run only `pmset -a disablesleep 0` and `1` without a password. That is how sleep is restored unattended.
+## Install
 
-**Uninstall:** turn it off, quit, delete the app, then `sudo rm /etc/sudoers.d/lidawake-$(id -u)`.
+```sh
+curl -fsSL https://raw.githubusercontent.com/pChochura/LidAwake/main/install.sh | sh
+```
+
+Run the same command to update. Updating ends any session in progress.
+
+## Use
+
+| Icon | Meaning | Left-click | Right-click |
+| --- | --- | --- | --- |
+| 🌙 Moon | Mac sleeps normally | Choose a duration | Choose a duration |
+| ☕ Cup | Mac stays awake | Turn off | See time left or change the duration |
+
+Choose 15 or 30 minutes, 1, 2, 4 or 8 hours, or indefinitely. The icon follows the real system setting, so it is right even if you change it in Terminal.
+
+> [!WARNING]
+> A closed Mac that stays awake gets warm and uses battery. Don't put it in a bag while LidAwake is on.
+
+<details>
+<summary><b>Launch at login</b></summary>
+
+Run this once:
+
+```sh
+/Applications/LidAwake.app/Contents/MacOS/LidAwake --register-login-item
+```
+
+To undo it, go to System Settings → General → Login Items.
+</details>
+
+<details>
+<summary><b>How it works, and why it asks for your password</b></summary>
+
+LidAwake runs `caffeinate` and sets `pmset -a disablesleep 1`. When you turn it off, the time runs out, or the app quits or crashes, it sets `disablesleep` back to `0`. After a power loss the setting may remain on; the icon will show it.
+
+Changing that setting needs root. The first time, macOS asks for an admin password and LidAwake adds `/etc/sudoers.d/lidawake-<uid>`. It lets your user run only `pmset -a disablesleep 0` and `pmset -a disablesleep 1` without a password, so sleep can be restored while you're away.
+</details>
+
+<details>
+<summary><b>Build from source</b></summary>
+
+Needs the Xcode Command Line Tools.
+
+```sh
+git clone https://github.com/pChochura/LidAwake.git && cd LidAwake && ./build.sh
+```
+
+The app is created at `build/LidAwake.app`.
+</details>
+
+<details>
+<summary><b>Uninstall</b></summary>
+
+Turn LidAwake off and quit it, then run:
+
+```sh
+rm -rf /Applications/LidAwake.app && sudo rm -f /etc/sudoers.d/lidawake-$(id -u)
+```
+</details>
+
+## License
+
+[MIT](LICENSE)
