@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.png" alt="LidAwake: close the lid, your Mac keeps going. Its menu bar menu shows the time left and duration presets.">
+  <img src="assets/banner.png" alt="LidAwake: close the lid, your Mac keeps going. A pill at the top of the screen says it is awake until 11:30, and its menu shows the time left and duration presets.">
 </p>
 
 <p align="center">

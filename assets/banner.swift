@@ -69,6 +69,24 @@ struct Menu: View {
     }
 }
 
+/// The app's own mode change banner, see Banner.swift.
+struct Pill: View {
+    let accent = Color(red: 0.93, green: 0.5, blue: 0.08)
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "cup.and.saucer.fill").font(.system(size: 20, weight: .medium)).foregroundStyle(accent)
+                .frame(width: 50, height: 50).overlay { Circle().strokeBorder(accent, lineWidth: 2) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Awake Until 11:30").font(.system(size: 18, weight: .bold)).foregroundStyle(.black.opacity(0.88))
+                Text("Even with the lid closed").font(.system(size: 15)).foregroundStyle(.black.opacity(0.55))
+            }
+        }
+        .padding(9).padding(.trailing, 20)
+        .background(Color(white: 0.98), in: Capsule())
+        .shadow(color: ink.opacity(0.35), radius: 18, y: 8)
+    }
+}
+
 struct Banner: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -84,11 +102,12 @@ struct Banner: View {
             .font(.system(size: 19)).foregroundStyle(ink).padding(.trailing, 72)
             .frame(width: 1280, height: 46).background(cream.opacity(0.45))
             Menu().offset(x: 898, y: 58)
+            Pill().frame(width: 1280).offset(y: 62)
             VStack(alignment: .leading, spacing: 14) {
                 Text("LidAwake").font(.system(size: 112, weight: .heavy)).tracking(-4)
                 Text("Close the lid. Your Mac keeps going.").font(.system(size: 34, weight: .medium))
             }
-            .foregroundStyle(ink).offset(x: 80, y: 122)
+            .foregroundStyle(ink).offset(x: 80, y: 148)
             Laptop().offset(x: 80, y: 548)
             Cup().offset(x: 470, y: 460)
         }
