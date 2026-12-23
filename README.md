@@ -30,6 +30,8 @@ Run the install command again to update. Updating ends any session in progress.
 
 Choose a preset duration or keep it on indefinitely. The icon follows the real system setting, so it is right even if you change it in Terminal.
 
+A short banner at the top of the screen tells you whenever the mode changes, including when the time runs out. You can turn it off in Settings.
+
 ### Settings
 
 Right-click the icon and choose **Settings…** to:
@@ -38,6 +40,7 @@ Right-click the icon and choose **Settings…** to:
 - turn the closed-lid option on or off
 - choose what `caffeinate` prevents: idle sleep (`-i`), display sleep (`-d`), disk sleep (`-m`) or system sleep on power adapter (`-s`)
 - change the global shortcut, choose how long it turns LidAwake on for, or turn it off
+- turn the mode change banners on or off
 
 By default, only `-i` is on. Changes also apply to a session that is already on.
 

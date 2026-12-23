@@ -31,6 +31,11 @@ enum LidSleep {
     /// Asks for an administrator password only if the sudo rule isn't installed yet.
     static func setDisabled(_ disabled: Bool) throws {
         let pmset = ["/usr/bin/pmset", "-a", "disablesleep", disabled ? "1" : "0"]
+        // The kernel can lag behind pmset; don't return while `isDisabled` still gives the old value.
+        defer {
+            let limit = Date(timeIntervalSinceNow: 1)
+            while isDisabled != disabled, hasPermission, Date() < limit { usleep(20_000) }
+        }
         if sudo(pmset) { return }
         try runAsAdmin("set -e; t=$(/usr/bin/mktemp); /bin/echo '\(rule)' > $t; /usr/sbin/visudo -cf $t; "
             + "/usr/bin/install -m 0440 -o root -g wheel $t \(ruleFile); /bin/rm $t",
@@ -132,6 +137,8 @@ final class App: NSObject, NSApplicationDelegate {
     static let shared = App() // NSApplication holds its delegate weakly.
 
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let banner = Banner()
+    private var shownMode: Mode?
     private var settingsWindow: NSWindow?
     private lazy var hotKey = HotKey { [weak self] in self?.toggle() }
     private var hotKeySetting: AnyCancellable?
@@ -257,9 +264,26 @@ final class App: NSObject, NSApplicationDelegate {
         return "\(on): until \(deadline.formatted(date: .omitted, time: .shortened)) (\(left) left)"
     }
 
+    private var mode: Mode {
+        guard isOn else {
+            return Mode(symbol: "moon.zzz", title: "Normal Sleep", detail: "Your Mac sleeps as usual", isOn: false)
+        }
+        let symbol = "cup.and.saucer.fill"
+        guard session != nil else {
+            return Mode(symbol: symbol, title: "Awake", detail: "Sleep was disabled outside LidAwake", isOn: true)
+        }
+        let until = deadline.map { "Until \($0.formatted(date: .omitted, time: .shortened))" } ?? "Indefinitely"
+        return Mode(symbol: symbol, title: "Awake \(until)",
+                    detail: LidSleep.isDisabled ? "Even with the lid closed" : "While the lid is open",
+                    isOn: true, deadline: deadline)
+    }
+
     private func render() {
-        let symbol = isOn ? "cup.and.saucer.fill" : "moon.zzz"
-        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "LidAwake, \(status)")
+        let mode = mode
+        // Announce every change, whatever caused it, but not the state found at launch.
+        if let shownMode, shownMode != mode, Settings.shared.bannersEnabled { banner.show(mode) }
+        shownMode = mode
+        item.button?.image = NSImage(systemSymbolName: mode.symbol, accessibilityDescription: "LidAwake, \(status)")
         item.button?.toolTip = "LidAwake\n\(status)"
     }
 
@@ -332,10 +356,7 @@ final class App: NSObject, NSApplicationDelegate {
         if settingsWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
             window.title = "LidAwake Settings"
-            window.subtitle = "Choose what keeps your Mac awake, and for how long"
             window.styleMask = [.titled, .closable, .resizable]
-            window.toolbar = NSToolbar() // Empty, but makes room for the description under the title.
-            window.toolbarStyle = .unified
             window.isReleasedWhenClosed = false
             window.setContentSize(NSSize(width: 740, height: 580))
             window.center()

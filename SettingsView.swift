@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum Pane: CaseIterable {
-    case lid, caffeinate, durations, shortcut
+    case lid, caffeinate, durations, shortcut, banners
 
     var title: String {
         switch self {
@@ -9,6 +9,7 @@ private enum Pane: CaseIterable {
         case .caffeinate: "Caffeinate"
         case .durations: "Durations"
         case .shortcut: "Keyboard Shortcut"
+        case .banners: "Banners"
         }
     }
 
@@ -18,6 +19,7 @@ private enum Pane: CaseIterable {
         case .caffeinate: "What stays awake while LidAwake is on."
         case .durations: "The times offered in the menu."
         case .shortcut: "Turn LidAwake on or off from any app."
+        case .banners: "Short messages at the top of the screen."
         }
     }
 
@@ -27,6 +29,7 @@ private enum Pane: CaseIterable {
         case .caffeinate: "cup.and.saucer.fill"
         case .durations: "timer"
         case .shortcut: "keyboard"
+        case .banners: "bell.fill"
         }
     }
 
@@ -36,6 +39,7 @@ private enum Pane: CaseIterable {
         case .caffeinate: .orange
         case .durations: .blue
         case .shortcut: .gray
+        case .banners: .red
         }
     }
 }
@@ -141,6 +145,7 @@ private struct PaneSection: View {
             case .caffeinate: caffeinate
             case .durations: DurationsCard()
             case .shortcut: shortcut
+            case .banners: banners
             }
         }
     }
@@ -177,6 +182,14 @@ private struct PaneSection: View {
             Note("Turn on at least one lid or caffeinate option to use LidAwake.", warning: true)
         } else {
             Note("Lid and caffeinate changes also apply to a session that is already on.")
+        }
+    }
+
+    private var banners: some View {
+        Card {
+            SwitchRow("Show a banner when the mode changes",
+                      "Appears when LidAwake turns on or off, changes duration or runs out of time.",
+                      isOn: $settings.bannersEnabled)
         }
     }
 
