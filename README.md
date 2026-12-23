@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/pChochura/LidAwake/main/install.sh 
 
 **To stay awake with the lid closed,** right-click the icon, choose **Settings…** and turn on **Stay awake with the lid closed**. It's off by default because it needs an admin password.
 
-Run the install command again to update. Updating ends any session in progress.
+To update, open **Settings… → App Updates**, or run the install command again (which ends any session in progress).
 
 ## Use
 
@@ -42,6 +42,7 @@ Right-click the icon and choose **Settings…** to:
 - change the global shortcut, choose how long it turns LidAwake on for, or turn it off
 - turn the mode change banners on or off
 - pause `caffeinate` from 2 to 4 AM so it can't delay macOS updates scheduled for tonight (off by default)
+- check for LidAwake updates, or install them automatically every day, week or month (off by default)
 
 By default, only `-i` is on. Changes also apply to a session that is already on.
 

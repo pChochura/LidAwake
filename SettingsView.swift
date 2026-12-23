@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum Pane: CaseIterable {
-    case lid, caffeinate, durations, shortcut, banners, updates
+    case lid, caffeinate, durations, shortcut, banners, updates, appUpdates
 
     var title: String {
         switch self {
@@ -11,6 +11,7 @@ private enum Pane: CaseIterable {
         case .shortcut: "Keyboard Shortcut"
         case .banners: "Banners"
         case .updates: "macOS Updates"
+        case .appUpdates: "App Updates"
         }
     }
 
@@ -22,6 +23,7 @@ private enum Pane: CaseIterable {
         case .shortcut: "Turn LidAwake on or off from any app."
         case .banners: "Short messages at the top of the screen."
         case .updates: "What happens when an update is scheduled overnight."
+        case .appUpdates: "Keep LidAwake itself up to date."
         }
     }
 
@@ -33,6 +35,7 @@ private enum Pane: CaseIterable {
         case .shortcut: "keyboard"
         case .banners: "bell.fill"
         case .updates: "arrow.triangle.2.circlepath"
+        case .appUpdates: "arrow.down.circle"
         }
     }
 
@@ -44,6 +47,7 @@ private enum Pane: CaseIterable {
         case .shortcut: .gray
         case .banners: .red
         case .updates: .green
+        case .appUpdates: .teal
         }
     }
 }
@@ -151,6 +155,7 @@ private struct PaneSection: View {
             case .shortcut: shortcut
             case .banners: banners
             case .updates: updates
+            case .appUpdates: AppUpdatesCard()
             }
         }
     }
@@ -301,6 +306,56 @@ private struct DurationsCard: View {
         settings.add(newPreset)
         hours = ""
         minutes = ""
+    }
+}
+
+private struct AppUpdatesCard: View {
+    @ObservedObject private var settings = Settings.shared
+    @ObservedObject private var updater = Updater.shared
+
+    private var detail: String {
+        switch updater.status {
+        case .checking: "Checking for updates…"
+        case .installing: "Installing. LidAwake will reopen by itself."
+        case .failed(let reason): reason
+        case .current: "This is the latest version."
+        case .idle: updater.available.map { "Version \($0.version) is available." } ?? "Updates come from GitHub."
+        }
+    }
+
+    private var isWorking: Bool { updater.status == .checking || updater.status == .installing }
+    private var hasFailed: Bool { if case .failed = updater.status { true } else { false } }
+
+    var body: some View {
+        Card {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("LidAwake \(Updater.version)")
+                    Text(detail).font(.callout).foregroundStyle(hasFailed ? .red : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if isWorking { ProgressView().controlSize(.small) }
+                if let release = updater.available {
+                    Button("Update to \(release.version)", action: updater.install).disabled(isWorking)
+                } else {
+                    Button("Check Now", action: updater.check).disabled(isWorking)
+                }
+            }
+            Divider()
+            HStack {
+                Text("Update automatically")
+                Spacer()
+                Picker("Update automatically", selection: $settings.updateSchedule) {
+                    ForEach(Updater.Schedule.allCases, id: \.self) { Text($0.title) }
+                }
+                .labelsHidden().fixedSize()
+            }
+        }
+        Note("""
+            Automatic updates install only while LidAwake is off. If you update during a session, \
+            it continues in the new version.
+            """)
     }
 }
 

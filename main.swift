@@ -129,6 +129,7 @@ final class App: NSObject, NSApplicationDelegate {
     private var session: Session? { didSet { Session.saved = session } }
     private var caffeinate: (flags: String, helper: Helper)?
     private var lidHold: Helper?
+    private var isUpdating = false
     /// The password dialog spins the run loop; this keeps ticks and clicks out meanwhile.
     private var busy = false
 
@@ -148,13 +149,30 @@ final class App: NSObject, NSApplicationDelegate {
         }
         timer.tolerance = 0.5
         RunLoop.main.add(timer, forMode: .common)
+        Updater.shared.relaunch = { [weak self] in self?.relaunchUpdated() }
         render()
         recover()
+        if CommandLine.arguments.contains("--updated"), settings.bannersEnabled {
+            banner.show(Mode(symbol: "arrow.down", title: "LidAwake Updated",
+                             detail: "Now running version \(Updater.version)", isOn: false))
+        }
+    }
+
+    /// Opens the new version as soon as this one has quit. A running session continues there.
+    private func relaunchUpdated() {
+        let opener = Process()
+        opener.executableURL = URL(fileURLWithPath: "/bin/sh")
+        opener.arguments = ["-c", "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open \"$1\" --args --updated",
+                            "\(getpid())", Bundle.main.bundlePath]
+        do { try opener.run() } catch { return NSLog("LidAwake: could not reopen: %@", error.localizedDescription) }
+        session?.boot = "" // Lets it resume although the Mac didn't restart.
+        isUpdating = true
+        NSApp.terminate(nil)
     }
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
-        // Only a log out, restart or shutdown lets the session resume. The event is gone after this.
-        if !isSystemQuitting { Session.saved = nil }
+        // Only a log out, restart, shutdown or update lets the session resume. The event is gone after this.
+        if !isSystemQuitting, !isUpdating { Session.saved = nil }
         return .terminateNow
     }
 
@@ -308,6 +326,8 @@ final class App: NSObject, NSApplicationDelegate {
             }
         }
         render()
+        // Never unattended while on: reopening lets the Mac sleep for a moment.
+        Updater.shared.runSchedule(canInstall: !isOn && settingsWindow?.isVisible != true)
     }
 
     /// `quietly` is for changes nobody asked for just now: they show no alert.
