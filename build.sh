@@ -4,8 +4,9 @@ set -e
 cd "$(dirname "$0")"
 app=build/LidAwake.app
 rm -rf build
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/"
+cp AppIcon.icns "$app/Contents/Resources/"
 for arch in arm64 x86_64; do
     swiftc -O -swift-version 5 -target "$arch-apple-macos14.0" *.swift -o "build/$arch"
 done
