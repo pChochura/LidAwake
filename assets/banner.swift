@@ -46,19 +46,22 @@ struct Laptop: View {
 }
 
 struct Menu: View {
-    func row(_ text: String, dim: Bool = false) -> some View {
-        Text(text).foregroundStyle(.black.opacity(dim ? 0.42 : 0.88)).padding(.horizontal, 16).frame(height: 29)
+    func row(_ text: String, _ key: String = "", dim: Bool = false) -> some View {
+        HStack { Text(text); Spacer(); Text(key).opacity(0.5) }
+            .foregroundStyle(.black.opacity(dim ? 0.42 : 0.88)).padding(.horizontal, 16).frame(height: 29)
     }
     var line: some View { Rectangle().fill(.black.opacity(0.12)).frame(height: 1).padding(.horizontal, 16).padding(.vertical, 6) }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             row("On: until 11:30 (1h 49m left)", dim: true)
-            row("Turn Off")
+            row("Turn Off", "⌘T")
             line
             row("Keep Awake For", dim: true).font(.system(size: 14, weight: .semibold))
-            ForEach(["15 Minutes", "30 Minutes", "1 Hour", "2 Hours", "4 Hours", "8 Hours", "Indefinitely"], id: \.self) { row($0) }
+            ForEach(Array(["Indefinitely", "15 Minutes", "30 Minutes", "1 Hour", "2 Hours", "4 Hours", "8 Hours"].enumerated().dropFirst()), id: \.offset) { row($1, "⌘\($0)") }
+            row("Indefinitely", "⌘0")
             line
-            row("Quit LidAwake")
+            row("Settings…", "⌘,")
+            row("Quit LidAwake", "⌘Q")
         }
         .font(.system(size: 17)).padding(.vertical, 8).frame(width: 310, alignment: .leading)
         .background(Color(white: 0.98), in: RoundedRectangle(cornerRadius: 14))

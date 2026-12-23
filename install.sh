@@ -26,6 +26,7 @@ main() {
     ditto "$tmp/LidAwake.app" "$app"
     open "$app"
     echo "Installed. Look for the LidAwake icon in your menu bar."
+    echo "To stay awake with the lid closed too, turn that on: right-click the icon, then Settings."
 }
 
 # Called last so that a partial download runs nothing.

@@ -1,0 +1,324 @@
+import SwiftUI
+
+private enum Pane: CaseIterable {
+    case lid, caffeinate, durations, shortcut
+
+    var title: String {
+        switch self {
+        case .lid: "Lid"
+        case .caffeinate: "Caffeinate"
+        case .durations: "Durations"
+        case .shortcut: "Keyboard Shortcut"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .lid: "What happens when you close your Mac."
+        case .caffeinate: "What stays awake while LidAwake is on."
+        case .durations: "The times offered in the menu."
+        case .shortcut: "Turn LidAwake on or off from any app."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .lid: "laptopcomputer"
+        case .caffeinate: "cup.and.saucer.fill"
+        case .durations: "timer"
+        case .shortcut: "keyboard"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .lid: .indigo
+        case .caffeinate: .orange
+        case .durations: .blue
+        case .shortcut: .gray
+        }
+    }
+}
+
+private struct PaneIcon: View {
+    let pane: Pane
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: pane.symbol)
+            .resizable().scaledToFit()
+            .fontWeight(.medium)
+            .foregroundStyle(.white)
+            .padding(size * 0.22)
+            .frame(width: size, height: size)
+            .background(pane.color.gradient, in: RoundedRectangle(cornerRadius: size * 0.25))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A sidebar next to one scrolling page that holds every section.
+struct SettingsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selection = Pane.lid
+    @State private var paneTops: [Pane: CGFloat] = [:]
+    /// Scrolling caused by a sidebar click must not move the selection away from what was clicked.
+    @State private var ignoreScrollUntil = Date.distantPast
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            HStack(spacing: 0) {
+                List(Pane.allCases, id: \.self, selection: sidebarSelection(proxy)) { pane in
+                    Label { Text(pane.title) } icon: { PaneIcon(pane: pane, size: 20) }
+                        .padding(.vertical, 3)
+                }
+                .listStyle(.sidebar)
+                .frame(width: 200)
+                Divider()
+                GeometryReader { viewport in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(Pane.allCases, id: \.self) { pane in
+                                PaneSection(pane: pane)
+                                    .padding(.top, 24) // Inside the id, so it stays above the header when scrolled to.
+                                    .id(pane.title) // Not the pane itself: the sidebar rows already use that.
+                                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("page")).minY }
+                                        action: { paneTops[pane] = $0 }
+                            }
+                        }
+                        .padding([.horizontal, .bottom], 24)
+                        .coordinateSpace(.named("page"))
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("scroll")) }
+                            action: { followScroll(page: $0, viewport: viewport.size.height) }
+                    }
+                    .coordinateSpace(.named("scroll"))
+                }
+            }
+        }
+        .frame(minWidth: 640, minHeight: 400)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            Settings.shared.stopRecording()
+        }
+    }
+
+    private func sidebarSelection(_ proxy: ScrollViewProxy) -> Binding<Pane?> {
+        Binding { selection } set: { pane in
+            guard let pane else { return }
+            selection = pane
+            ignoreScrollUntil = Date(timeIntervalSinceNow: 0.6)
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(pane.title, anchor: .top) }
+        }
+    }
+
+    /// Selects the section at a line that moves from the top of the view to the bottom as the page
+    /// scrolls, so the last sections get selected even though they can't reach the top.
+    private func followScroll(page: CGRect, viewport: CGFloat) {
+        let range = page.height - viewport
+        guard range > 0, Date() > ignoreScrollUntil else { return }
+        let offset = min(max(-page.minY, 0), range)
+        let line = offset + viewport * offset / range
+        selection = Pane.allCases.last { (paneTops[$0] ?? .infinity) <= line } ?? .lid
+    }
+}
+
+private struct PaneSection: View {
+    let pane: Pane
+    @ObservedObject private var settings = Settings.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                PaneIcon(pane: pane, size: 36)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(pane.title).font(.title2.bold())
+                    Text(pane.summary).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            switch pane {
+            case .lid: lid
+            case .caffeinate: caffeinate
+            case .durations: DurationsCard()
+            case .shortcut: shortcut
+            }
+        }
+    }
+
+    private var lid: some View {
+        Card {
+            SwitchRow("Stay awake with the lid closed",
+                      "While LidAwake is on, your Mac won’t sleep at all, even with the lid closed. Uses pmset disablesleep.",
+                      isOn: $settings.options.lid)
+            Divider()
+            Label {
+                Text("""
+                    This needs administrator permission. macOS asks for your password the first time LidAwake \
+                    uses it, then LidAwake can change this one setting without asking again. Turning the option \
+                    off removes that permission.
+                    """)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: { Image(systemName: "lock.shield") }
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var caffeinate: some View {
+        Card {
+            SwitchRow("Prevent sleep when idle", "caffeinate -i", isOn: $settings.options.idle)
+            Divider()
+            SwitchRow("Keep the display on", "caffeinate -d", isOn: $settings.options.display)
+            Divider()
+            SwitchRow("Keep disks from sleeping", "caffeinate -m", isOn: $settings.options.disk)
+            Divider()
+            SwitchRow("Prevent system sleep on power adapter", "caffeinate -s", isOn: $settings.options.system)
+        }
+        if settings.options.isEmpty {
+            Note("Turn on at least one lid or caffeinate option to use LidAwake.", warning: true)
+        } else {
+            Note("Lid and caffeinate changes also apply to a session that is already on.")
+        }
+    }
+
+    /// The presets, plus the current choice in case its preset has been removed.
+    private var shortcutChoices: [Int] {
+        Set(settings.presets + [settings.shortcutMinutes].compactMap { $0 }).sorted()
+    }
+
+    @ViewBuilder private var shortcut: some View {
+        Card {
+            SwitchRow("Use a shortcut in any app", "Turns LidAwake on, or off if it is already on.",
+                      isOn: $settings.hotKeyEnabled)
+            Divider()
+            HStack {
+                Text("Shortcut")
+                Spacer()
+                Button(settings.isRecording ? "Press keys…" : settings.shortcut.title) {
+                    if settings.isRecording { settings.stopRecording() } else { settings.startRecording() }
+                }
+                .accessibilityLabel("Shortcut, \(settings.shortcut.title)")
+                .accessibilityHint("Records a new shortcut")
+            }
+            .disabled(!settings.hotKeyEnabled)
+            Divider()
+            HStack {
+                Text("Turn on for")
+                Spacer()
+                Picker("Turn on for", selection: $settings.shortcutMinutes) {
+                    Text("Indefinitely").tag(Int?.none)
+                    Divider()
+                    ForEach(shortcutChoices, id: \.self) { Text(Settings.title($0)).tag(Int?.some($0)) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            .disabled(!settings.hotKeyEnabled)
+        }
+        if settings.shortcutRefused {
+            Note("Another app already uses this shortcut. Choose a different one.", warning: true)
+        } else {
+            Note("Click the shortcut to change it. Use at least two of ⌃ ⌥ ⇧ ⌘ with a key, or press Esc to cancel.")
+        }
+    }
+}
+
+private struct DurationsCard: View {
+    @ObservedObject private var settings = Settings.shared
+    @State private var hours = ""
+    @State private var minutes = ""
+
+    /// Nil unless both fields hold sensible numbers. Empty counts as zero.
+    private var newPreset: Int? {
+        guard let h = hours.isEmpty ? 0 : Int(hours), let m = minutes.isEmpty ? 0 : Int(minutes),
+              (0...999).contains(h), (0...999).contains(m), settings.canAdd(h * 60 + m) else { return nil }
+        return h * 60 + m
+    }
+
+    var body: some View {
+        Card {
+            ForEach(settings.presets, id: \.self) { preset in
+                HStack {
+                    Text(Settings.title(preset))
+                    Spacer()
+                    Button { settings.remove(preset) } label: { Image(systemName: "minus.circle.fill") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Remove \(Settings.title(preset))")
+                }
+                Divider()
+            }
+            HStack {
+                field("Hours", $hours)
+                Text("h")
+                field("Minutes", $minutes)
+                Text("min")
+                Spacer()
+                Button("Add", action: add).disabled(newPreset == nil)
+            }
+        }
+        Note("“Indefinitely” is always available.")
+    }
+
+    private func field(_ title: String, _ text: Binding<String>) -> some View {
+        TextField(title, text: text, prompt: Text("0"))
+            .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing)
+            .frame(width: 52).onSubmit(add)
+    }
+
+    private func add() {
+        guard let newPreset else { return }
+        settings.add(newPreset)
+        hours = ""
+        minutes = ""
+    }
+}
+
+// MARK: Building blocks
+
+private struct Card<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) { content }
+            .padding(14)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
+    }
+}
+
+private struct SwitchRow: View {
+    let title: String
+    let detail: String
+    @Binding var isOn: Bool
+
+    init(_ title: String, _ detail: String, isOn: Binding<Bool>) {
+        self.title = title
+        self.detail = detail
+        _isOn = isOn
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+    }
+}
+
+private struct Note: View {
+    let text: String
+    let warning: Bool
+
+    init(_ text: String, warning: Bool = false) {
+        self.text = text
+        self.warning = warning
+    }
+
+    var body: some View {
+        Text(text).font(.callout).foregroundStyle(warning ? .red : .secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+    }
+}

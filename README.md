@@ -17,7 +17,9 @@ LidAwake is a small menu bar app that keeps your Mac awake with the lid closed, 
 curl -fsSL https://raw.githubusercontent.com/pChochura/LidAwake/main/install.sh | sh
 ```
 
-Run the same command to update. Updating ends any session in progress.
+**To stay awake with the lid closed,** right-click the icon, choose **Settings…** and turn on **Stay awake with the lid closed**. It's off by default because it needs an admin password.
+
+Run the install command again to update. Updating ends any session in progress.
 
 ## Use
 
@@ -26,7 +28,34 @@ Run the same command to update. Updating ends any session in progress.
 | 🌙 Moon | Mac sleeps normally | Choose a duration | Choose a duration |
 | ☕ Cup | Mac stays awake | Turn off | See time left or change the duration |
 
-Choose 15 or 30 minutes, 1, 2, 4 or 8 hours, or indefinitely. The icon follows the real system setting, so it is right even if you change it in Terminal.
+Choose a preset duration or keep it on indefinitely. The icon follows the real system setting, so it is right even if you change it in Terminal.
+
+### Settings
+
+Right-click the icon and choose **Settings…** to:
+
+- add or remove the preset durations
+- turn the closed-lid option on or off
+- choose what `caffeinate` prevents: idle sleep (`-i`), display sleep (`-d`), disk sleep (`-m`) or system sleep on power adapter (`-s`)
+- change the global shortcut, choose how long it turns LidAwake on for, or turn it off
+
+By default, only `-i` is on. Changes also apply to a session that is already on.
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>L</kbd> | In any app: turn on, or turn off. It turns on indefinitely unless you choose a duration in Settings, where you can also change the keys. |
+
+With the menu open:
+
+| Shortcut | Action |
+| --- | --- |
+| <kbd>⌘</kbd><kbd>1</kbd> to <kbd>⌘</kbd><kbd>9</kbd> | Start one of the first nine presets |
+| <kbd>⌘</kbd><kbd>0</kbd> | Keep awake indefinitely |
+| <kbd>⌘</kbd><kbd>T</kbd> | Turn off |
+| <kbd>⌘</kbd><kbd>,</kbd> | Open Settings |
+| <kbd>⌘</kbd><kbd>Q</kbd> | Quit |
 
 > [!WARNING]
 > A closed Mac that stays awake gets warm and uses battery. Don't put it in a bag while LidAwake is on.
@@ -46,9 +75,11 @@ To undo it, go to System Settings → General → Login Items.
 <details>
 <summary><b>How it works, and why it asks for your password</b></summary>
 
-LidAwake runs `caffeinate` and sets `pmset -a disablesleep 1`. When you turn it off, the time runs out, or the app quits or crashes, it sets `disablesleep` back to `0`. After a power loss the setting may remain on; the icon will show it.
+By default, LidAwake only runs `caffeinate -i`, which needs no password. With the closed-lid option on, it also sets `pmset -a disablesleep 1`. When you turn LidAwake off, the time runs out, or the app quits or crashes, it sets `disablesleep` back to `0`. After a power loss the setting may remain on; the icon will show it.
 
-Changing that setting needs root. The first time, macOS asks for an admin password and LidAwake adds `/etc/sudoers.d/lidawake-<uid>`. It lets your user run only `pmset -a disablesleep 0` and `pmset -a disablesleep 1` without a password, so sleep can be restored while you're away.
+Changing that setting needs root. The first time you use the closed-lid option, macOS asks for an admin password and LidAwake adds `/etc/sudoers.d/lidawake-<uid>`. It lets your user run only `pmset -a disablesleep 0`, `pmset -a disablesleep 1` and the command that deletes this file without a password, so sleep can be restored while you're away.
+
+Turning the closed-lid option off deletes the file. If you turn off lid sleep prevention that was set outside LidAwake, the app asks for the password and removes the permission again right after.
 </details>
 
 <details>
@@ -66,11 +97,7 @@ The app is created at `build/LidAwake.app`.
 <details>
 <summary><b>Uninstall</b></summary>
 
-Turn LidAwake off and quit it, then run:
-
-```sh
-rm -rf /Applications/LidAwake.app && sudo rm -f /etc/sudoers.d/lidawake-$(id -u)
-```
+Turn off the closed-lid option in Settings, which removes the admin permission, then quit LidAwake and delete it from `/Applications`.
 </details>
 
 ## License
