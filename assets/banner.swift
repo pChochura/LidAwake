@@ -55,6 +55,7 @@ struct Menu: View {
         VStack(alignment: .leading, spacing: 0) {
             row("On: until 11:30 (1h 49m left)", dim: true)
             row("Turn Off", "⌘T")
+            row("Turn Off Screen", "⌘S")
             line
             row("Keep Awake For", dim: true).font(.system(size: 14, weight: .semibold))
             ForEach(Array(["Indefinitely", "15 Minutes", "30 Minutes", "1 Hour", "2 Hours", "4 Hours", "8 Hours"].enumerated().dropFirst()), id: \.offset) { row($1, "⌘\($0)") }

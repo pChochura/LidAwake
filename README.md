@@ -32,6 +32,8 @@ Choose a preset duration or keep it on indefinitely. The icon follows the real s
 
 A short banner at the top of the screen tells you whenever the mode changes, including when the time runs out. You can turn it off in Settings.
 
+**Turn Off Screen** in the menu makes the screen go dark while your Mac keeps working. Move the mouse or press a key to wake it. Your Mac may lock, depending on System Settings → Lock Screen.
+
 ### Settings
 
 Right-click the icon and choose **Settings…** to:
@@ -39,7 +41,8 @@ Right-click the icon and choose **Settings…** to:
 - add or remove the preset durations
 - turn the closed-lid option on or off
 - choose what `caffeinate` prevents: idle sleep (`-i`), display sleep (`-d`), disk sleep (`-m`) or system sleep on power adapter (`-s`)
-- change the global shortcut, choose how long it turns LidAwake on for, or turn it off
+- turn off the screen automatically 3 seconds after LidAwake turns on (off by default)
+- change the global shortcuts, choose how long they turn LidAwake on for, or turn them off
 - turn the mode change banners on or off
 - pause `caffeinate` from 2 to 4 AM so it can't delay macOS updates scheduled for tonight (off by default)
 - check for LidAwake updates, or install them automatically every day, week or month (off by default)
@@ -56,7 +59,10 @@ macOS may put off an overnight update while `caffeinate` is running. If you leav
 
 | Shortcut | Action |
 | --- | --- |
-| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>L</kbd> | In any app: turn on, or turn off. It turns on indefinitely unless you choose a duration in Settings, where you can also change the keys. |
+| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>L</kbd> | Turn LidAwake on or off |
+| <kbd>⌥</kbd><kbd>⌘</kbd><kbd>L</kbd> | Turn LidAwake on and the screen off. If it's already on, only the screen turns off |
+
+These two work in any app. They turn LidAwake on indefinitely unless you choose a duration in Settings, where you can also change the keys or turn each one off.
 
 With the menu open:
 
@@ -65,6 +71,7 @@ With the menu open:
 | <kbd>⌘</kbd><kbd>1</kbd> to <kbd>⌘</kbd><kbd>9</kbd> | Start one of the first nine presets |
 | <kbd>⌘</kbd><kbd>0</kbd> | Keep awake indefinitely |
 | <kbd>⌘</kbd><kbd>T</kbd> | Turn off |
+| <kbd>⌘</kbd><kbd>S</kbd> | Turn off the screen |
 | <kbd>⌘</kbd><kbd>,</kbd> | Open Settings |
 | <kbd>⌘</kbd><kbd>Q</kbd> | Quit |
 

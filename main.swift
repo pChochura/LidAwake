@@ -88,31 +88,39 @@ enum LidSleep {
     }
 }
 
-/// The system-wide shortcut. Carbon hot keys need no Accessibility permission.
+/// A system-wide shortcut. Carbon hot keys need no Accessibility permission.
 @MainActor
 final class HotKey {
+    private static var count: UInt32 = 0
+    private let id: EventHotKeyID
     private let action: () -> Void
     private var registration: EventHotKeyRef?
 
     init(action: @escaping () -> Void) {
+        Self.count += 1
+        id = EventHotKeyID(signature: 0x4C696441, id: Self.count) // "LidA"
         self.action = action
         var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetEventDispatcherTarget(), { _, _, context in
+        InstallEventHandler(GetEventDispatcherTarget(), { _, event, context in
             let hotKey = Unmanaged<HotKey>.fromOpaque(context!).takeUnretainedValue()
+            // Every handler sees every hot key, so pass on the ones that aren't ours.
+            var pressed = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                              nil, MemoryLayout<EventHotKeyID>.size, nil, &pressed)
+            guard pressed.id == hotKey.id.id else { return OSStatus(eventNotHandledErr) }
             // Return to the event loop first: opening a menu blocks until it closes.
             DispatchQueue.main.async { hotKey.action() }
             return noErr
         }, 1, &pressed, Unmanaged.passRetained(self).toOpaque(), nil)
     }
 
-    /// Replaces the registered shortcut. Returns false if macOS refuses the new one.
-    func register(_ shortcut: Shortcut?) -> Bool {
+    /// Replaces the registered keys. Returns false if macOS refuses the new ones.
+    func register(_ keys: Shortcut?) -> Bool {
         if let registration { UnregisterEventHotKey(registration) }
         registration = nil
-        guard let shortcut else { return true }
-        return RegisterEventHotKey(shortcut.keyCode, shortcut.carbonModifiers,
-                                   EventHotKeyID(signature: 0x4C696441, id: 1), // "LidA"
-                                   GetEventDispatcherTarget(), 0, &registration) == noErr
+        guard let keys else { return true }
+        return RegisterEventHotKey(keys.keyCode, keys.carbonModifiers, id, GetEventDispatcherTarget(), 0,
+                                   &registration) == noErr
     }
 }
 
@@ -124,12 +132,15 @@ final class App: NSObject, NSApplicationDelegate {
     private let banner = Banner()
     private var shownMode: Mode?
     private var settingsWindow: NSWindow?
-    private lazy var hotKey = HotKey { [weak self] in self?.toggle() }
-    private var hotKeySetting: AnyCancellable?
+    private var hotKeys: [(shortcut: GlobalShortcut, hotKey: HotKey)] = []
+    private var hotKeySettings: AnyCancellable?
     private var session: Session? { didSet { Session.saved = session } }
     private var caffeinate: (flags: String, helper: Helper)?
     private var lidHold: Helper?
     private var isUpdating = false
+    /// When we turned the screen off. Nil again once the user is back.
+    private var screenOffSince: Date?
+    private var screenOffTask: Task<Void, Never>?
     /// The password dialog spins the run loop; this keeps ticks and clicks out meanwhile.
     private var busy = false
 
@@ -138,11 +149,13 @@ final class App: NSObject, NSApplicationDelegate {
         item.button?.action = #selector(clicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         let settings = Settings.shared
-        hotKeySetting = settings.$hotKeyEnabled.combineLatest(settings.$shortcut, settings.$isRecording)
-            .sink { [weak self] enabled, shortcut, recording in
-                guard let self else { return }
-                settings.shortcutRefused = !hotKey.register(enabled && !recording ? shortcut : nil)
-            }
+        hotKeys = [(settings.toggleShortcut, HotKey { [weak self] in self?.toggle() }),
+                   (settings.screenShortcut, HotKey { [weak self] in self?.turnOnWithScreenOff() })]
+        let changes = hotKeys.flatMap { [$0.shortcut.$isEnabled.map { _ in }.eraseToAnyPublisher(),
+                                         $0.shortcut.$keys.map { _ in }.eraseToAnyPublisher()] }
+        hotKeySettings = Publishers.MergeMany(changes + [settings.$recording.map { _ in }.eraseToAnyPublisher()])
+            .receive(on: DispatchQueue.main) // The values are published just before they are set.
+            .sink { [weak self] in self?.registerHotKeys() }
         NSApp.mainMenu = makeMainMenu()
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -174,6 +187,15 @@ final class App: NSObject, NSApplicationDelegate {
         // Only a log out, restart, shutdown or update lets the session resume. The event is gone after this.
         if !isSystemQuitting, !isUpdating { Session.saved = nil }
         return .terminateNow
+    }
+
+    /// Frees all keys first, so that keys given up by one shortcut are available to the other.
+    private func registerHotKeys() {
+        for entry in hotKeys { _ = entry.hotKey.register(nil) }
+        for (shortcut, hotKey) in hotKeys {
+            let isActive = shortcut.isEnabled && Settings.shared.recording == nil
+            shortcut.isRefused = !hotKey.register(isActive ? shortcut.keys : nil)
+        }
     }
 
     /// Never asks or alerts: that could hold up a restart that nobody is there to confirm.
@@ -234,17 +256,21 @@ final class App: NSObject, NSApplicationDelegate {
     private func turnOn(until deadline: Date?) {
         perform {
             guard !Settings.shared.options.isEmpty else { return }
+            let wasOn = session != nil
             session = Session(deadline: deadline)
             do { try hold(asking: true) } catch {
                 try? endSession(asking: false)
                 throw error
             }
+            // Long enough to see the banner and let go of the mouse.
+            if !wasOn, Settings.shared.turnsOffScreen { turnOffScreen(after: 3) }
         }
     }
 
     /// Undoes only what our session did.
     private func endSession(asking: Bool) throws {
         session = nil
+        screenOffTask?.cancel()
         try hold(asking: asking)
     }
 
@@ -256,6 +282,27 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func turnOffScreen(after delay: TimeInterval) {
+        screenOffTask?.cancel()
+        screenOffTask = Task {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            screenOffSince = Date()
+            perform(quietly: true) { try hold(asking: false) } // Lets go of the display first.
+            do { try Process.run(URL(fileURLWithPath: "/usr/bin/pmset"), arguments: ["displaysleepnow"]) } catch {
+                NSLog("LidAwake: could not turn off the screen: %@", error.localizedDescription)
+            }
+        }
+    }
+
+    /// Mouse or keyboard use since the screen went off. A notification that lights it up doesn't count,
+    /// so the screen can go dark again by itself. The first second is the hand leaving the mouse.
+    private func isUserBack(since off: Date) -> Bool {
+        guard let anyInput = CGEventType(rawValue: ~0) else { return true }
+        let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInput)
+        return Date(timeIntervalSinceNow: -idle) > off.addingTimeInterval(1)
+    }
+
     private var pausedUntil: Date? {
         let settings = Settings.shared
         guard settings.pausesForUpdates, !settings.options.caffeinateFlags.isEmpty else { return nil }
@@ -265,7 +312,11 @@ final class App: NSObject, NSApplicationDelegate {
     /// What should be held right now.
     private var wanted: (flags: String, lid: Bool) {
         guard session != nil else { return ("", false) }
-        let options = Settings.shared.options
+        var options = Settings.shared.options
+        if screenOffSince != nil, options.display {
+            options.display = false
+            options.idle = true // Keeping the display on also kept the Mac awake.
+        }
         return (pausedUntil == nil ? options.caffeinateFlags : "", options.lid)
     }
 
@@ -296,6 +347,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     private func tick() {
         guard !busy else { return }
+        if let off = screenOffSince, isUserBack(since: off) { screenOffSince = nil }
         let options = Settings.shared.options
         if let session {
             // Something else re-enabled sleep or killed a helper.
@@ -420,6 +472,14 @@ final class App: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The second global shortcut. Pressing it again never turns LidAwake off.
+    private func turnOnWithScreenOff() {
+        guard !busy else { return } // The password dialog is still open.
+        guard !Settings.shared.options.isEmpty else { return showSettings() }
+        if session == nil { turnOn(forMinutes: Settings.shared.shortcutMinutes) }
+        if session != nil { turnOffScreen(after: 1) }
+    }
+
     private func showMenu() {
         guard !busy else { return }
         // Attach only while open, so the next left click reaches `clicked` instead.
@@ -434,6 +494,7 @@ final class App: NSObject, NSApplicationDelegate {
         if isOn {
             menu.addItem(withTitle: "Turn Off", action: #selector(turnOff), keyEquivalent: "t").target = self
         }
+        menu.addItem(withTitle: "Turn Off Screen", action: #selector(screenOffChosen), keyEquivalent: "s").target = self
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: "Keep Awake For"))
         // Without an action AppKit greys the durations out.
@@ -452,6 +513,10 @@ final class App: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Quit LidAwake", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         return menu
+    }
+
+    @objc private func screenOffChosen() {
+        turnOffScreen(after: 1) // Releasing the key or mouse button would wake it again.
     }
 
     @objc private func presetChosen(_ sender: NSMenuItem) {

@@ -1,14 +1,15 @@
 import SwiftUI
 
 private enum Pane: CaseIterable {
-    case lid, caffeinate, durations, shortcut, banners, updates, appUpdates
+    case lid, caffeinate, screen, durations, shortcut, banners, updates, appUpdates
 
     var title: String {
         switch self {
         case .lid: "Lid"
         case .caffeinate: "Caffeinate"
+        case .screen: "Screen"
         case .durations: "Durations"
-        case .shortcut: "Keyboard Shortcut"
+        case .shortcut: "Keyboard Shortcuts"
         case .banners: "Banners"
         case .updates: "macOS Updates"
         case .appUpdates: "App Updates"
@@ -19,8 +20,9 @@ private enum Pane: CaseIterable {
         switch self {
         case .lid: "What happens when you close your Mac."
         case .caffeinate: "What stays awake while LidAwake is on."
+        case .screen: "Go dark while your Mac keeps working."
         case .durations: "The times offered in the menu."
-        case .shortcut: "Turn LidAwake on or off from any app."
+        case .shortcut: "Control LidAwake from any app."
         case .banners: "Short messages at the top of the screen."
         case .updates: "What happens when an update is scheduled overnight."
         case .appUpdates: "Keep LidAwake itself up to date."
@@ -31,6 +33,7 @@ private enum Pane: CaseIterable {
         switch self {
         case .lid: "laptopcomputer"
         case .caffeinate: "cup.and.saucer.fill"
+        case .screen: "display"
         case .durations: "timer"
         case .shortcut: "keyboard"
         case .banners: "bell.fill"
@@ -43,6 +46,7 @@ private enum Pane: CaseIterable {
         switch self {
         case .lid: .indigo
         case .caffeinate: .orange
+        case .screen: .pink
         case .durations: .blue
         case .shortcut: .gray
         case .banners: .red
@@ -151,6 +155,7 @@ private struct PaneSection: View {
             switch pane {
             case .lid: lid
             case .caffeinate: caffeinate
+            case .screen: screen
             case .durations: DurationsCard()
             case .shortcut: shortcut
             case .banners: banners
@@ -203,6 +208,19 @@ private struct PaneSection: View {
         }
     }
 
+    @ViewBuilder private var screen: some View {
+        Card {
+            SwitchRow("Turn off the screen when LidAwake turns on",
+                      "Waits 3 seconds. Works from the menu and the keyboard shortcut.",
+                      isOn: $settings.turnsOffScreen)
+        }
+        Note("""
+            You can also choose Turn Off Screen in the menu at any time. “Keep the display on” is suspended \
+            until you use the mouse or keyboard again. Whether your Mac also locks depends on \
+            System Settings → Lock Screen.
+            """)
+    }
+
     @ViewBuilder private var updates: some View {
         Card {
             SwitchRow("Pause overnight for macOS updates",
@@ -224,21 +242,10 @@ private struct PaneSection: View {
     }
 
     @ViewBuilder private var shortcut: some View {
+        ShortcutCard("Turn LidAwake on or off", "Turns it off if it is already on.", shortcut: settings.toggleShortcut)
+        ShortcutCard("Turn LidAwake on and the screen off", "If LidAwake is already on, only turns off the screen.",
+                     shortcut: settings.screenShortcut)
         Card {
-            SwitchRow("Use a shortcut in any app", "Turns LidAwake on, or off if it is already on.",
-                      isOn: $settings.hotKeyEnabled)
-            Divider()
-            HStack {
-                Text("Shortcut")
-                Spacer()
-                Button(settings.isRecording ? "Press keys…" : settings.shortcut.title) {
-                    if settings.isRecording { settings.stopRecording() } else { settings.startRecording() }
-                }
-                .accessibilityLabel("Shortcut, \(settings.shortcut.title)")
-                .accessibilityHint("Records a new shortcut")
-            }
-            .disabled(!settings.hotKeyEnabled)
-            Divider()
             HStack {
                 Text("Turn on for")
                 Spacer()
@@ -249,12 +256,42 @@ private struct PaneSection: View {
                 }
                 .labelsHidden().fixedSize()
             }
-            .disabled(!settings.hotKeyEnabled)
         }
-        if settings.shortcutRefused {
-            Note("Another app already uses this shortcut. Choose a different one.", warning: true)
-        } else {
-            Note("Click the shortcut to change it. Use at least two of ⌃ ⌥ ⇧ ⌘ with a key, or press Esc to cancel.")
+        Note("Click a shortcut to change it. Use at least two of ⌃ ⌥ ⇧ ⌘ with a key, or press Esc to cancel.")
+    }
+}
+
+private struct ShortcutCard: View {
+    let title: String
+    let detail: String
+    @ObservedObject var shortcut: GlobalShortcut
+    @ObservedObject private var settings = Settings.shared
+
+    init(_ title: String, _ detail: String, shortcut: GlobalShortcut) {
+        self.title = title
+        self.detail = detail
+        self.shortcut = shortcut
+    }
+
+    private var isRecording: Bool { settings.recording === shortcut }
+
+    var body: some View {
+        Card {
+            SwitchRow(title, detail, isOn: $shortcut.isEnabled)
+            Divider()
+            HStack {
+                Text("Shortcut")
+                Spacer()
+                Button(isRecording ? "Press keys…" : shortcut.keys.title) {
+                    if isRecording { settings.stopRecording() } else { settings.startRecording(shortcut) }
+                }
+                .accessibilityLabel("Shortcut, \(shortcut.keys.title)")
+                .accessibilityHint("Records a new shortcut")
+            }
+            .disabled(!shortcut.isEnabled)
+        }
+        if shortcut.isRefused {
+            Note("These keys are already in use. Choose different ones.", warning: true)
         }
     }
 }
