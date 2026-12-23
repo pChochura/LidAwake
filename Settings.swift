@@ -58,6 +58,7 @@ final class Settings: ObservableObject {
     @Published private(set) var presets: [Int] { didSet { save(presets, "presets") } }
 
     @Published var bannersEnabled: Bool { didSet { save(bannersEnabled, "bannersEnabled") } }
+    @Published var pausesForUpdates: Bool { didSet { save(pausesForUpdates, "pausesForUpdates") } }
     @Published var hotKeyEnabled: Bool { didSet { save(hotKeyEnabled, "hotKeyEnabled") } }
 
     @Published var shortcut: Shortcut { didSet { save(shortcut, "shortcut") } }
@@ -72,6 +73,7 @@ final class Settings: ObservableObject {
         shortcut = Self.load("shortcut") ?? Shortcut()
         shortcutMinutes = Self.load("shortcutMinutes")
         bannersEnabled = Self.load("bannersEnabled") ?? true
+        pausesForUpdates = Self.load("pausesForUpdates") ?? false
         hotKeyEnabled = Self.load("hotKeyEnabled") ?? true
         // Version 1.0 always used the lid option, so keep it on for people who approved it there.
         options = Self.load("options") ?? Options(lid: LidSleep.hasPermission)

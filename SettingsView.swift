@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum Pane: CaseIterable {
-    case lid, caffeinate, durations, shortcut, banners
+    case lid, caffeinate, durations, shortcut, banners, updates
 
     var title: String {
         switch self {
@@ -10,6 +10,7 @@ private enum Pane: CaseIterable {
         case .durations: "Durations"
         case .shortcut: "Keyboard Shortcut"
         case .banners: "Banners"
+        case .updates: "macOS Updates"
         }
     }
 
@@ -20,6 +21,7 @@ private enum Pane: CaseIterable {
         case .durations: "The times offered in the menu."
         case .shortcut: "Turn LidAwake on or off from any app."
         case .banners: "Short messages at the top of the screen."
+        case .updates: "What happens when an update is scheduled overnight."
         }
     }
 
@@ -30,6 +32,7 @@ private enum Pane: CaseIterable {
         case .durations: "timer"
         case .shortcut: "keyboard"
         case .banners: "bell.fill"
+        case .updates: "arrow.triangle.2.circlepath"
         }
     }
 
@@ -40,6 +43,7 @@ private enum Pane: CaseIterable {
         case .durations: .blue
         case .shortcut: .gray
         case .banners: .red
+        case .updates: .green
         }
     }
 }
@@ -146,6 +150,7 @@ private struct PaneSection: View {
             case .durations: DurationsCard()
             case .shortcut: shortcut
             case .banners: banners
+            case .updates: updates
             }
         }
     }
@@ -191,6 +196,21 @@ private struct PaneSection: View {
                       "Appears when LidAwake turns on or off, changes duration or runs out of time.",
                       isOn: $settings.bannersEnabled)
         }
+    }
+
+    @ViewBuilder private var updates: some View {
+        Card {
+            SwitchRow("Pause overnight for macOS updates",
+                      """
+                      Stops caffeinate from 2 to 4 AM, because it may delay updates scheduled for tonight. \
+                      Your Mac may sleep during that time unless the lid option is on.
+                      """,
+                      isOn: $settings.pausesForUpdates)
+        }
+        Note("""
+            Sessions started after 2 AM don’t pause. If your Mac restarts during a session, LidAwake \
+            continues it the next time it opens, unless its time has run out.
+            """)
     }
 
     /// The presets, plus the current choice in case its preset has been removed.

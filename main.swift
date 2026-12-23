@@ -28,8 +28,21 @@ enum LidSleep {
 
     static var hasPermission: Bool { FileManager.default.fileExists(atPath: ruleFile) }
 
-    /// Asks for an administrator password only if the sudo rule isn't installed yet.
-    static func setDisabled(_ disabled: Bool) throws {
+    /// True from just before we disable lid sleep until we know it is restored. macOS keeps the setting
+    /// across restarts, so this tells a leftover of ours from a choice made elsewhere.
+    static var isOurs: Bool {
+        get { UserDefaults.standard.bool(forKey: "lidSleepIsOurs") }
+        set { UserDefaults.standard.set(newValue, forKey: "lidSleepIsOurs") }
+    }
+
+    static func restore(asking: Bool) throws {
+        if isDisabled { try setDisabled(false, asking: asking) }
+        isOurs = false
+    }
+
+    /// If the sudo rule isn't installed yet, asks for an administrator password or, when nobody may
+    /// be there to answer, fails.
+    static func setDisabled(_ disabled: Bool, asking: Bool) throws {
         let pmset = ["/usr/bin/pmset", "-a", "disablesleep", disabled ? "1" : "0"]
         // The kernel can lag behind pmset; don't return while `isDisabled` still gives the old value.
         defer {
@@ -37,6 +50,7 @@ enum LidSleep {
             while isDisabled != disabled, hasPermission, Date() < limit { usleep(20_000) }
         }
         if sudo(pmset) { return }
+        guard asking else { throw Failure("LidAwake has no permission to change the lid sleep setting.") }
         try runAsAdmin("set -e; t=$(/usr/bin/mktemp); /bin/echo '\(rule)' > $t; /usr/sbin/visudo -cf $t; "
             + "/usr/bin/install -m 0440 -o root -g wheel $t \(ruleFile); /bin/rm $t",
             prompt: "LidAwake needs permission to change the lid sleep setting.")
@@ -71,36 +85,6 @@ enum LidSleep {
         guard let error else { return }
         if error[NSAppleScript.errorNumber] as? Int == userCanceledErr { throw CancellationError() }
         throw Failure(error[NSAppleScript.errorMessage] as? String ?? "Could not get administrator permission.")
-    }
-}
-
-/// Holds a session's caffeinate and guarantees everything is undone, even if this app crashes:
-/// the shell waits on a pipe that closes when we close it or die, then restores lid sleep.
-final class Guard {
-    let options: Options
-    private let shell = Process()
-    private let pipe = Pipe()
-
-    var isRunning: Bool { shell.isRunning }
-
-    init(_ options: Options) throws {
-        self.options = options
-        let flags = options.caffeinateFlags
-        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
-        shell.arguments = ["-c", """
-            trap '' HUP INT TERM
-            \(flags.isEmpty ? "" : "/usr/bin/caffeinate -\(flags) ")/bin/cat
-            \(options.lid ? "/usr/bin/sudo -k -n /usr/bin/pmset -a disablesleep 0" : "")
-            """]
-        shell.standardInput = pipe
-        shell.standardOutput = FileHandle.nullDevice
-        shell.standardError = FileHandle.nullDevice
-        try shell.run()
-    }
-
-    func release() {
-        try? pipe.fileHandleForWriting.close()
-        shell.waitUntilExit()
     }
 }
 
@@ -142,8 +126,9 @@ final class App: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
     private lazy var hotKey = HotKey { [weak self] in self?.toggle() }
     private var hotKeySetting: AnyCancellable?
-    private var session: Guard?
-    private var deadline: Date?
+    private var session: Session? { didSet { Session.saved = session } }
+    private var caffeinate: (flags: String, helper: Helper)?
+    private var lidHold: Helper?
     /// The password dialog spins the run loop; this keeps ticks and clicks out meanwhile.
     private var busy = false
 
@@ -164,10 +149,58 @@ final class App: NSObject, NSApplicationDelegate {
         timer.tolerance = 0.5
         RunLoop.main.add(timer, forMode: .common)
         render()
+        recover()
     }
 
+    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        // Only a log out, restart or shutdown lets the session resume. The event is gone after this.
+        if !isSystemQuitting { Session.saved = nil }
+        return .terminateNow
+    }
+
+    /// Never asks or alerts: that could hold up a restart that nobody is there to confirm.
     func applicationWillTerminate(_: Notification) {
-        perform { try endSession() }
+        caffeinate?.helper.release()
+        if let lidHold {
+            lidHold.release()
+            // If this fails, `recover` finishes the job at the next launch.
+            try? LidSleep.restore(asking: false)
+        }
+        UserDefaults.standard.synchronize()
+    }
+
+    /// Whether the current quit is part of a log out, restart or shutdown.
+    private var isSystemQuitting: Bool {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let key = AEKeyword(kAEQuitReason)
+        guard let reason = event?.attributeDescriptor(forKeyword: key) ?? event?.paramDescriptor(forKeyword: key)
+        else { return false }
+        return ![reason.typeCodeValue, reason.enumCodeValue].contains(OSType(kAEQuitAll))
+    }
+
+    /// Continues a session that a restart interrupted, or cleans up what it left behind.
+    private func recover() {
+        var resumeFailed = false
+        if var saved = Session.saved, saved.boot != Session.currentBoot, !saved.isExpired,
+           !Settings.shared.options.isEmpty {
+            saved.boot = Session.currentBoot
+            perform(quietly: true) {
+                session = saved
+                do { try hold(asking: false) } catch {
+                    resumeFailed = true
+                    try endSession(asking: false)
+                }
+            }
+        } else {
+            Session.saved = nil
+        }
+        if lidHold == nil, LidSleep.isOurs {
+            perform(quietly: true) { try LidSleep.restore(asking: false) }
+        }
+        if resumeFailed {
+            banner.show(Mode(symbol: "exclamationmark", title: "Session Not Resumed",
+                             detail: "Turn LidAwake on again to continue", isOn: false))
+        }
     }
 
     // MARK: State
@@ -180,54 +213,92 @@ final class App: NSObject, NSApplicationDelegate {
         turnOn(until: minutes.map { Date(timeIntervalSinceNow: TimeInterval($0 * 60)) })
     }
 
-    /// Starts a session with the current options, or moves the deadline of one that already matches.
-    private func turnOn(until newDeadline: Date?) {
+    private func turnOn(until deadline: Date?) {
         perform {
-            let options = Settings.shared.options
-            if session?.options != options {
-                try endSession()
-                guard !options.isEmpty else { return }
-                let new = try Guard(options)
-                do { if options.lid { try LidSleep.setDisabled(true) } } catch {
-                    new.release()
-                    throw error
-                }
-                session = new
+            guard !Settings.shared.options.isEmpty else { return }
+            session = Session(deadline: deadline)
+            do { try hold(asking: true) } catch {
+                try? endSession(asking: false)
+                throw error
             }
-            deadline = newDeadline
         }
     }
 
     /// Undoes only what our session did.
-    private func endSession() throws {
-        deadline = nil
-        guard let ended = session else { return }
+    private func endSession(asking: Bool) throws {
         session = nil
-        ended.release()
-        if ended.options.lid && LidSleep.isDisabled { try LidSleep.setDisabled(false) }
+        try hold(asking: asking)
     }
 
     /// The user wants normal sleep, so this also clears a setting made outside the app.
     @objc private func turnOff() {
         perform {
-            try endSession()
-            if LidSleep.isDisabled { try LidSleep.setDisabled(false) }
+            try endSession(asking: true)
+            try LidSleep.restore(asking: true)
+        }
+    }
+
+    private var pausedUntil: Date? {
+        let settings = Settings.shared
+        guard settings.pausesForUpdates, !settings.options.caffeinateFlags.isEmpty else { return nil }
+        return session?.pausedUntil()
+    }
+
+    /// What should be held right now.
+    private var wanted: (flags: String, lid: Bool) {
+        guard session != nil else { return ("", false) }
+        let options = Settings.shared.options
+        return (pausedUntil == nil ? options.caffeinateFlags : "", options.lid)
+    }
+
+    /// Makes what is held match what is wanted. The two parts are independent, so changing one
+    /// never lets the Mac sleep through the other.
+    private func hold(asking: Bool) throws {
+        let wanted = wanted
+        if (caffeinate?.flags ?? "") != wanted.flags {
+            let old = caffeinate
+            caffeinate = wanted.flags.isEmpty ? nil : (wanted.flags, try Helper.caffeinate(wanted.flags))
+            old?.helper.release()
+        }
+        if wanted.lid, lidHold == nil {
+            let new = try Helper.restoringLidSleep()
+            LidSleep.isOurs = true
+            do { try LidSleep.setDisabled(true, asking: asking) } catch {
+                new.release()
+                if !LidSleep.isDisabled { LidSleep.isOurs = false }
+                throw error
+            }
+            lidHold = new
+        } else if !wanted.lid, let old = lidHold {
+            lidHold = nil
+            old.release()
+            try LidSleep.restore(asking: asking)
         }
     }
 
     private func tick() {
         guard !busy else { return }
+        let options = Settings.shared.options
         if let session {
-            let expired = deadline.map { $0 <= Date() } ?? false
-            // Something else re-enabled sleep or killed our helper.
-            let broken = !session.isRunning || (session.options.lid && !LidSleep.isDisabled)
-            if expired || broken {
-                perform { try endSession() }
-            } else if session.options != Settings.shared.options {
-                turnOn(until: deadline)
+            // Something else re-enabled sleep or killed a helper.
+            let broken = caffeinate?.helper.isRunning == false || lidHold?.isRunning == false
+                || (lidHold != nil && !LidSleep.isDisabled)
+            if session.isExpired || broken {
+                perform(quietly: true) { try endSession(asking: false) }
+            } else if options.isEmpty {
+                perform { try endSession(asking: true) }
+            } else if wanted.lid != (lidHold != nil) || wanted.flags != caffeinate?.flags ?? "" {
+                // Only the user changes the lid option; a pause starts and ends unattended.
+                let asking = wanted.lid != (lidHold != nil)
+                perform(quietly: !asking) {
+                    do { try hold(asking: asking) } catch {
+                        try? endSession(asking: false)
+                        throw error
+                    }
+                }
             }
         }
-        if !Settings.shared.options.lid, session?.options.lid != true, LidSleep.hasPermission {
+        if !options.lid, lidHold == nil, !LidSleep.isOurs, LidSleep.hasPermission {
             perform {
                 do { try LidSleep.revokePermission() } catch {
                     // Keep the switch truthful: it is off only when the permission is gone.
@@ -239,11 +310,13 @@ final class App: NSObject, NSApplicationDelegate {
         render()
     }
 
-    private func perform(_ change: () throws -> Void) {
+    /// `quietly` is for changes nobody asked for just now: they show no alert.
+    private func perform(quietly: Bool = false, _ change: () throws -> Void) {
         guard !busy else { return }
         busy = true
         defer { busy = false; render() }
         do { try change() } catch is CancellationError {} catch {
+            guard !quietly else { return NSLog("LidAwake: %@", error.localizedDescription) }
             NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
             alert.messageText = "Couldn’t change lid sleep"
@@ -254,14 +327,19 @@ final class App: NSObject, NSApplicationDelegate {
 
     // MARK: UI
 
+    private static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+
     private var status: String {
         guard isOn else { return "Off: Mac sleeps normally" }
-        guard session != nil else { return "On: enabled outside LidAwake" }
+        guard let session else {
+            return LidSleep.isOurs ? "On: sleep couldn’t be restored" : "On: enabled outside LidAwake"
+        }
+        if let pausedUntil { return "Paused until \(Self.time(pausedUntil)) for macOS updates" }
         let on = LidSleep.isDisabled ? "On" : "On with lid open"
-        guard let deadline else { return "\(on): indefinitely" }
+        guard let deadline = session.deadline else { return "\(on): indefinitely" }
         let minutes = max(1, Int((deadline.timeIntervalSinceNow / 60).rounded(.up)))
         let left = minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h \(minutes % 60)m"
-        return "\(on): until \(deadline.formatted(date: .omitted, time: .shortened)) (\(left) left)"
+        return "\(on): until \(Self.time(deadline)) (\(left) left)"
     }
 
     private var mode: Mode {
@@ -269,13 +347,21 @@ final class App: NSObject, NSApplicationDelegate {
             return Mode(symbol: "moon.zzz", title: "Normal Sleep", detail: "Your Mac sleeps as usual", isOn: false)
         }
         let symbol = "cup.and.saucer.fill"
-        guard session != nil else {
-            return Mode(symbol: symbol, title: "Awake", detail: "Sleep was disabled outside LidAwake", isOn: true)
+        guard let session else {
+            return Mode(symbol: symbol, title: "Awake",
+                        detail: LidSleep.isOurs ? "Sleep couldn’t be restored. Click the icon to retry"
+                            : "Sleep was disabled outside LidAwake", isOn: true)
         }
-        let until = deadline.map { "Until \($0.formatted(date: .omitted, time: .shortened))" } ?? "Indefinitely"
+        if let pausedUntil {
+            return Mode(symbol: "pause.fill", title: "Paused Until \(Self.time(pausedUntil))",
+                        detail: LidSleep.isDisabled ? "Still awake, but macOS can update"
+                            : "macOS can update, and your Mac may sleep",
+                        isOn: true, deadline: session.deadline)
+        }
+        let until = session.deadline.map { "Until \(Self.time($0))" } ?? "Indefinitely"
         return Mode(symbol: symbol, title: "Awake \(until)",
                     detail: LidSleep.isDisabled ? "Even with the lid closed" : "While the lid is open",
-                    isOn: true, deadline: deadline)
+                    isOn: true, deadline: session.deadline)
     }
 
     private func render() {

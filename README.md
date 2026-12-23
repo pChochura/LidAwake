@@ -41,8 +41,15 @@ Right-click the icon and choose **Settings…** to:
 - choose what `caffeinate` prevents: idle sleep (`-i`), display sleep (`-d`), disk sleep (`-m`) or system sleep on power adapter (`-s`)
 - change the global shortcut, choose how long it turns LidAwake on for, or turn it off
 - turn the mode change banners on or off
+- pause `caffeinate` from 2 to 4 AM so it can't delay macOS updates scheduled for tonight (off by default)
 
 By default, only `-i` is on. Changes also apply to a session that is already on.
+
+### macOS updates and restarts
+
+A restart ends whatever was running on your Mac, but not your LidAwake session: it continues the next time LidAwake opens, unless its time has run out. Set LidAwake to launch at login (see below) to make that automatic. Quitting LidAwake yourself ends the session.
+
+macOS may put off an overnight update while `caffeinate` is running. If you leave LidAwake on for days, turn on **Pause overnight for macOS updates** in Settings or install updates yourself.
 
 ### Keyboard shortcuts
 
@@ -78,7 +85,7 @@ To undo it, go to System Settings → General → Login Items.
 <details>
 <summary><b>How it works, and why it asks for your password</b></summary>
 
-By default, LidAwake only runs `caffeinate -i`, which needs no password. With the closed-lid option on, it also sets `pmset -a disablesleep 1`. When you turn LidAwake off, the time runs out, or the app quits or crashes, it sets `disablesleep` back to `0`. After a power loss the setting may remain on; the icon will show it.
+By default, LidAwake only runs `caffeinate -i`, which needs no password. With the closed-lid option on, it also sets `pmset -a disablesleep 1`. When you turn LidAwake off, the time runs out, or the app quits or crashes, it sets `disablesleep` back to `0`. macOS remembers this setting across restarts, so if a power loss leaves it on, LidAwake sets it back the next time it opens.
 
 Changing that setting needs root. The first time you use the closed-lid option, macOS asks for an admin password and LidAwake adds `/etc/sudoers.d/lidawake-<uid>`. It lets your user run only `pmset -a disablesleep 0`, `pmset -a disablesleep 1` and the command that deletes this file without a password, so sleep can be restored while you're away.
 
